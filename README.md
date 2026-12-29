@@ -26,6 +26,7 @@ Quest 3s (panther)
 Note: I'd love to have more testers.
 
 ### ADB Compatibility
-Windows (.exe)
-Android (.apk NOTE: Probably does NOT work on headsets meant for phones.)
-Linux (Coming soon)
+
+* Windows (.exe)
+* Android (.apk NOTE: Probably does NOT work on headsets meant for phones.)
+* Linux (Coming soon)
