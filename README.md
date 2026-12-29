@@ -29,5 +29,8 @@ Note: I'd love to have more testers.
 ### ADB Compatibility
 
 * Windows (.exe)
+![Alt  Windows Logo](ADB%20Tool/Windows/Logo.png)
 * Android (.apk NOTE: Probably does NOT work on headsets meant for phones.)
+![Alt  Android Logo](ADB%20Tool/Android/Logo.png)
 * Linux (Coming soon)
+![Alt  Linux Logo](ADB%20Tool/Linux/Logo.png)
