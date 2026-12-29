@@ -1,4 +1,4 @@
-![Alt Logo](ADB Tool/Logo.png)
+![Alt Logo](ADB%20Tool/Logo.png)
 # SimpleModding
 This repository (Simple Modding) is a collection of diffrent Quest Modding tools including:
 
