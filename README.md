@@ -5,17 +5,17 @@ This repository (Simple Modding) is a collection of diffrent Quest Modding tools
 * More will come out soon! (This is a pretty new repository)
 
 ## Compatibility 
-####100% Compatible:
+100% Compatible:
 
 * Quest 3s (Panther)
 * And probably Quest 3 (eureka)
 
-####Not guarantied:
+Not guarantied:
 
 * Quest 2 (hollywood)
 * Quest Pro (seacliff)
 
-####100% NOT Compatible: 
+100% NOT Compatible: 
 
 * PC VR
 * PS VR
@@ -24,3 +24,8 @@ This repository (Simple Modding) is a collection of diffrent Quest Modding tools
 ### Tested on:
 Quest 3s (panther)
 Note: I'd love to have more testers.
+
+### ADB Compatibility
+Windows (.exe)
+Android (.apk NOTE: Probably does NOT work on headsets meant for phones.)
+Linux (Coming soon)
