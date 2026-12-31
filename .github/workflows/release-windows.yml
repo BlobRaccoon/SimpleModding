@@ -47,15 +47,26 @@ jobs:
           -p:Version=$VERSION
           -o out
 
-      - name: Create or update the GitHub release
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$env:VERSION" "/DSourceDir=$PWD\out" "/DOutDir=$PWD\installer" "ADB Tool\Windows\installer\SimpleModdingADB.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+
+      # Only bump the version when you are happy with a release: re-running with the same
+      # version deletes the old release and its tag, then publishes a fresh one.
+      - name: Replace the GitHub release
         shell: bash
         run: |
           if gh release view "$VERSION" --repo "${{ github.repository }}" > /dev/null 2>&1; then
-            gh release upload "$VERSION" out/SimpleModdingADB.exe --clobber --repo "${{ github.repository }}"
-          else
-            gh release create "$VERSION" out/SimpleModdingADB.exe \
-              --repo "${{ github.repository }}" \
-              --target "${{ github.sha }}" \
-              --title "Simple Modding ADB Tool $VERSION" \
-              --notes "Windows build of the Simple Modding ADB Tool. Download SimpleModdingADB.exe and run it. Pair your Quest with just the 6-digit code."
+            gh release delete "$VERSION" --cleanup-tag --yes --repo "${{ github.repository }}"
           fi
+          gh release create "$VERSION" \
+            "installer/SimpleModdingADB-Setup-$VERSION.exe" \
+            out/SimpleModdingADB.exe \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Simple Modding ADB Tool $VERSION" \
+            --notes "Download SimpleModdingADB-Setup-$VERSION.exe to install the app with a Start menu entry, or SimpleModdingADB.exe to run it without installing. Pair your Quest with just the 6-digit code."

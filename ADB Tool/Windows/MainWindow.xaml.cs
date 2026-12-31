@@ -6,6 +6,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace SimpleModding.AdbTool;
 
@@ -15,6 +16,9 @@ public sealed class DeviceRow
     public string Meta { get; init; } = "";
     public string StateText { get; init; } = "";
     public Brush StateBrush { get; init; } = Brushes.Gray;
+    public string Serial { get; init; } = "";
+    public ImageSource? Icon { get; init; }
+    public Visibility TerminalVisibility { get; init; } = Visibility.Collapsed;
 }
 
 public partial class MainWindow : Window
@@ -24,11 +28,15 @@ public partial class MainWindow : Window
 
     private readonly AdbService _adb = new();
     private readonly ObservableCollection<DeviceRow> _rows = new();
+    private readonly List<string> _history = new();
+    private int _historyIndex;
+    private TerminalSession? _terminal;
     private bool _busy;
 
     public MainWindow()
     {
         InitializeComponent();
+        Icon = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/app-icon.png"));
         DeviceList.ItemsSource = _rows;
         SourceInitialized += (_, _) => UseDarkTitleBar();
         Loaded += async (_, _) => await StartupAsync();
@@ -111,8 +119,26 @@ public partial class MainWindow : Window
                 "authorizing" => ("PAIRING", Res("InfoBrush")),
                 _ => ("OFFLINE", Res("DangerBrush")),
             };
-            var title = d.Codename.Length > 0 ? $"{d.Name} ({d.Codename})" : d.Name;
-            _rows.Add(new DeviceRow { Title = title, Meta = d.Serial, StateText = text, StateBrush = brush });
+            var (modelName, iconFile) = d.Codename switch
+            {
+                "hollywood" => ("Quest 2", "quest-2.png"),
+                "eureka" => ("Quest 3", "quest-3.png"),
+                "panther" => ("Quest 3S", "quest-3s.png"),
+                "seacliff" => ("Quest Pro", "quest-pro.png"),
+                "monterey" => ("Quest", "quest-2.png"),
+                _ => (d.Name, "headset.png"),
+            };
+            var title = d.Codename.Length > 0 ? $"{modelName} ({d.Codename})" : modelName;
+            _rows.Add(new DeviceRow
+            {
+                Title = title,
+                Meta = d.Serial,
+                StateText = text,
+                StateBrush = brush,
+                Serial = d.Serial,
+                Icon = new BitmapImage(new Uri("pack://application:,,,/Assets/" + iconFile)),
+                TerminalVisibility = d.State == "device" ? Visibility.Visible : Visibility.Collapsed,
+            });
         }
         NoDevicesText.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -190,7 +216,14 @@ public partial class MainWindow : Window
             {
                 CodeBox.Clear();
                 await RefreshDevicesAsync();
-                if (result.Connected) NavDevices.IsChecked = true;
+            }
+
+            if (result.Paired && result.Connected && result.Serial != null)
+            {
+                ConsoleBox.Document.Blocks.Clear();
+                SetStatus("", "dim");
+                NavDevices.IsChecked = true;
+                StartTerminal(result.Serial);
             }
         }
         catch (Exception ex)
@@ -202,6 +235,123 @@ public partial class MainWindow : Window
         {
             SetBusy(false);
         }
+    }
+
+    private void DeviceTerminal_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: DeviceRow row })
+        {
+            ConsoleBox.Document.Blocks.Clear();
+            StartTerminal(row.Serial);
+        }
+    }
+
+    private void StartTerminal(string serial)
+    {
+        if (AdbPathMissing()) return;
+        CloseTerminal(quiet: true);
+
+        var title = _rows.FirstOrDefault(r => r.Serial == serial)?.Title ?? serial;
+        _history.Clear();
+        _historyIndex = 0;
+
+        var session = new TerminalSession(_adb.AdbPath!, serial);
+        session.Output += (line, isError) => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!ReferenceEquals(_terminal, session)) return;
+            Log(line, isError ? "err" : "");
+        }));
+        session.Exited += () => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!ReferenceEquals(_terminal, session)) return;
+            Log("Session ended.", "dim");
+            CloseTerminal(quiet: true);
+        }));
+
+        try
+        {
+            session.Start();
+        }
+        catch (Exception ex)
+        {
+            Log("Could not open a shell: " + ex.Message, "err");
+            session.Dispose();
+            return;
+        }
+
+        _terminal = session;
+        ConsoleTitle.Text = "TERMINAL  -  " + title.ToUpperInvariant();
+        CloseTerminalButton.Visibility = Visibility.Visible;
+        TerminalInputRow.Visibility = Visibility.Visible;
+        Log($"Connected to {title}. Type a command. Type exit to close.", "dim");
+        TerminalInput.Focus();
+    }
+
+    private bool AdbPathMissing() => _adb.AdbPath == null;
+
+    private void CloseTerminal(bool quiet = false)
+    {
+        var session = _terminal;
+        _terminal = null;
+        session?.Dispose();
+        ConsoleTitle.Text = "CONSOLE";
+        CloseTerminalButton.Visibility = Visibility.Collapsed;
+        TerminalInputRow.Visibility = Visibility.Collapsed;
+        if (!quiet) Log("Terminal closed.", "dim");
+    }
+
+    private void CloseTerminal_Click(object sender, RoutedEventArgs e) => CloseTerminal();
+
+    private void TerminalInput_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Enter:
+                e.Handled = true;
+                RunTerminalCommand();
+                break;
+            case Key.Up when _history.Count > 0:
+                e.Handled = true;
+                _historyIndex = Math.Max(0, _historyIndex - 1);
+                TerminalInput.Text = _history[_historyIndex];
+                TerminalInput.CaretIndex = TerminalInput.Text.Length;
+                break;
+            case Key.Down when _history.Count > 0:
+                e.Handled = true;
+                _historyIndex = Math.Min(_history.Count, _historyIndex + 1);
+                TerminalInput.Text = _historyIndex < _history.Count ? _history[_historyIndex] : "";
+                TerminalInput.CaretIndex = TerminalInput.Text.Length;
+                break;
+        }
+    }
+
+    private void RunTerminalCommand()
+    {
+        var command = TerminalInput.Text.Trim();
+        TerminalInput.Clear();
+        if (command.Length == 0 || _terminal == null) return;
+
+        _history.Add(command);
+        _historyIndex = _history.Count;
+        Log(command, "cmd");
+
+        if (command == "clear" || command == "cls")
+        {
+            ConsoleBox.Document.Blocks.Clear();
+            return;
+        }
+        if (command == "exit" || command == "quit")
+        {
+            CloseTerminal();
+            return;
+        }
+        _terminal.Send(command);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        CloseTerminal(quiet: true);
+        base.OnClosed(e);
     }
 
     private async void DownloadButton_Click(object sender, RoutedEventArgs e)

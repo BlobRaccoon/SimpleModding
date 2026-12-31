@@ -14,7 +14,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Resource Include="Assets\app-icon.png" />
+    <Resource Include="Assets\*.png" />
     <Resource Include="Assets\app.ico" />
   </ItemGroup>
 

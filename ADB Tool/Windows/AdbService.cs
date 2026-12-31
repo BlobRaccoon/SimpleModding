@@ -13,7 +13,7 @@ public sealed record MdnsService(string Name, string Type, string Address);
 
 public sealed record AdbDevice(string Serial, string State, string Name, string Codename);
 
-public readonly record struct PairResult(bool Paired, bool Connected);
+public readonly record struct PairResult(bool Paired, bool Connected, string? Serial = null);
 
 /// <summary>Finds adb, runs it, and pairs a Quest using only the 6-digit code.</summary>
 public sealed class AdbService
@@ -219,7 +219,7 @@ public sealed class AdbService
         var (_, connectOutput) = await RunAsync("connect " + connectService.Address, 15000, ct);
         var connected = connectOutput.Contains("connected to", StringComparison.OrdinalIgnoreCase);
         log.Report(new LogLine(connectOutput, connected ? "ok" : "err"));
-        return new PairResult(true, connected);
+        return new PairResult(true, connected, connected ? connectService.Address : null);
     }
 
     public async Task<List<AdbDevice>> ListDevicesAsync(CancellationToken ct = default)
