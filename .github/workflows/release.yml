@@ -111,8 +111,56 @@ jobs:
           name: android-files
           path: dist/SimpleModdingADB-${{ env.VERSION }}.apk
 
+  quest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out (sha256 repository)
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git fetch --depth=1 origin "${{ github.sha }}"
+          git checkout --force FETCH_HEAD
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      # A stable signing key lets a new APK install over the previous one. Without the secrets the debug key is used.
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          else
+            echo "No release keystore secret; the APK will be signed with the debug key."
+          fi
+
+      - name: Build the Quest APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          IFS=. read -r MAJ MIN PAT <<< "$VERSION"
+          CODE=$((MAJ * 10000 + MIN * 100 + PAT))
+          gradle -p "ADB Tool/Quest" assembleRelease -PappVersion="$VERSION" -PappVersionCode="$CODE" --no-daemon
+          mkdir -p dist
+          cp "ADB Tool/Quest/app/build/outputs/apk/release/app-release.apk" "dist/SimpleModdingQuest-$VERSION.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quest-files
+          path: dist/SimpleModdingQuest-${{ env.VERSION }}.apk
+
   publish:
-    needs: [windows, android]
+    needs: [windows, android, quest]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -135,4 +183,4 @@ jobs:
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "Simple Modding ADB Tool $VERSION" \
-            --notes "Windows: download SimpleModdingADB-Setup-$VERSION.exe to install the app with a Start menu entry, or SimpleModdingADB.exe to run it without installing. Android phone: download SimpleModdingADB-$VERSION.apk and open it (allow installs from your browser or Files app when asked). Pair your Quest with just the 6-digit code."
+            --notes "Windows: download SimpleModdingADB-Setup-$VERSION.exe to install the app with a Start menu entry, or SimpleModdingADB.exe to run it without installing. Android phone: download SimpleModdingADB-$VERSION.apk and open it (allow installs from your browser or Files app when asked). Quest: SimpleModdingQuest-$VERSION.apk runs on the headset and opens Android Settings (sideload it, then find it under Unknown Sources). Pair your Quest with just the 6-digit code."
