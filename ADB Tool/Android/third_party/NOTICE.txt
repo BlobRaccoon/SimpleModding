@@ -1,0 +1,5 @@
+The adb protocol code in app/src/main/java/io/github/muntashirakon/adb is libadb-android
+by Muntashir Al-Islam (https://github.com/MuntashirAkon/libadb-android), used under the
+Apache License 2.0 (a copy is in libadb-android-LICENSES/Apache-2.0). Its source files
+keep their original headers. It is dual licensed GPL-3.0-or-later OR Apache-2.0; this
+project uses it under Apache-2.0.

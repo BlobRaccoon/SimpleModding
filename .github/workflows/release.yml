@@ -1,0 +1,138 @@
+name: Release ADB Tool
+
+# Push a tag like 0.1.1 (no "v"), or run this workflow by hand and type the version.
+# One release carries every platform, so re-running it never drops another platform's file.
+on:
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version and tag, for example 0.1.1"
+        required: true
+        default: "0.1.1"
+
+permissions:
+  contents: write
+
+env:
+  VERSION: ${{ github.event.inputs.version || github.ref_name }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      # This repository uses SHA-256 git objects, which actions/checkout cannot fetch, so check out by hand.
+      - name: Check out (sha256 repository)
+        shell: bash
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git fetch --depth=1 origin "${{ github.sha }}"
+          git checkout --force FETCH_HEAD
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish single-file exe
+        shell: bash
+        run: >
+          dotnet publish "ADB Tool/Windows/SimpleModdingADB.csproj"
+          -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true
+          -p:EnableCompressionInSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=none
+          -p:Version=$VERSION
+          -o out
+
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$env:VERSION" "/DSourceDir=$PWD\out" "/DOutDir=$PWD\installer" "ADB Tool\Windows\installer\SimpleModdingADB.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-files
+          path: |
+            installer/SimpleModdingADB-Setup-${{ env.VERSION }}.exe
+            out/SimpleModdingADB.exe
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out (sha256 repository)
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git fetch --depth=1 origin "${{ github.sha }}"
+          git checkout --force FETCH_HEAD
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      # A stable signing key lets a new APK install over the previous one. Without the secrets the debug key is used.
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          else
+            echo "No release keystore secret; the APK will be signed with the debug key."
+          fi
+
+      - name: Build the APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          IFS=. read -r MAJ MIN PAT <<< "$VERSION"
+          CODE=$((MAJ * 10000 + MIN * 100 + PAT))
+          gradle -p "ADB Tool/Android" assembleRelease -PappVersion="$VERSION" -PappVersionCode="$CODE" --no-daemon
+          mkdir -p dist
+          cp "ADB Tool/Android/app/build/outputs/apk/release/app-release.apk" "dist/SimpleModdingADB-$VERSION.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-files
+          path: dist/SimpleModdingADB-${{ env.VERSION }}.apk
+
+  publish:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+
+      # Only bump the version when you are happy with a release: re-running with the same
+      # version deletes the old release and its tag, then publishes a fresh one.
+      - name: Replace the GitHub release
+        run: |
+          find files -type f
+          if gh release view "$VERSION" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            gh release delete "$VERSION" --cleanup-tag --yes --repo "${{ github.repository }}"
+          fi
+          gh release create "$VERSION" \
+            $(find files -type f) \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Simple Modding ADB Tool $VERSION" \
+            --notes "Windows: download SimpleModdingADB-Setup-$VERSION.exe to install the app with a Start menu entry, or SimpleModdingADB.exe to run it without installing. Android phone: download SimpleModdingADB-$VERSION.apk and open it (allow installs from your browser or Files app when asked). Pair your Quest with just the 6-digit code."

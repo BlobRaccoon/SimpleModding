@@ -1,0 +1,266 @@
+<Window x:Class="SimpleModding.AdbTool.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="Simple Modding ADB Tool" Icon="Assets/app.ico"
+        Width="980" Height="800" MinWidth="820" MinHeight="620"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource Surface100Brush}"
+        FontFamily="{StaticResource SansFont}"
+        Foreground="{StaticResource TextPrimaryBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Title band with the logo stripes -->
+        <Border Grid.Row="0" Background="{StaticResource BandsBrush}"
+                BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2" Padding="24,12">
+            <StackPanel Orientation="Horizontal">
+                <Image Source="Assets/app-icon.png" Width="28" Height="28" RenderOptions.BitmapScalingMode="HighQuality" />
+                <TextBlock Text="Simple Modding" Margin="12,0,0,0" VerticalAlignment="Center"
+                           FontFamily="{StaticResource DisplayFont}" FontSize="16"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+            </StackPanel>
+        </Border>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="200" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Sidebar -->
+            <Border Grid.Column="0" Background="{StaticResource Surface200Brush}"
+                    BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,2,0" Padding="16">
+                <StackPanel>
+                    <RadioButton x:Name="NavPair" Content="Pair" GroupName="nav" IsChecked="True"
+                                 Style="{StaticResource NavItem}" Checked="Nav_Checked" />
+                    <RadioButton x:Name="NavDevices" Content="Devices" GroupName="nav"
+                                 Style="{StaticResource NavItem}" Checked="Nav_Checked" />
+                    <RadioButton x:Name="NavInstall" Content="Install" GroupName="nav"
+                                 Style="{StaticResource NavItem}" Checked="Nav_Checked" />
+                </StackPanel>
+            </Border>
+
+            <!-- Main area -->
+            <Grid Grid.Column="1" Margin="24">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="12" />
+                    <RowDefinition x:Name="ConsoleRow" Height="240" />
+                </Grid.RowDefinitions>
+
+                <!-- Pair page -->
+                <ScrollViewer x:Name="PairPage" Grid.Row="0" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Text="Pair your Quest" Style="{StaticResource TitleText}" />
+                        <TextBlock Style="{StaticResource BodyText}" Margin="0,8,0,16" Foreground="{StaticResource TextMutedBrush}"
+                                   Text="On your Quest, open Wireless debugging and choose 'Pair device with pairing code'. Leave that screen open, then type the code here. You do not need the IP address or port." />
+
+                        <Border x:Name="AdbBanner" Visibility="Collapsed" Background="{StaticResource Surface200Brush}"
+                                BorderBrush="{StaticResource InkBrush}" BorderThickness="2" CornerRadius="14" Padding="16" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource BodyText}" Foreground="{StaticResource WarnBrush}"
+                                           Text="adb was not found on this PC." />
+                                <TextBlock Style="{StaticResource BodyText}" Margin="0,4,0,12" Foreground="{StaticResource TextMutedBrush}"
+                                           Text="Download Google's platform-tools (about 8 MB) to use this tool. It is saved in your AppData folder." />
+                                <Button x:Name="DownloadButton" Content="Download platform-tools" HorizontalAlignment="Left"
+                                        Style="{StaticResource SmButton}" Click="DownloadButton_Click" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="PAIRING CODE" Style="{StaticResource LabelText}" />
+                        <TextBox x:Name="CodeBox" Style="{StaticResource SmTextBox}" MaxLength="6" Width="220" HorizontalAlignment="Left"
+                                 FontSize="28" FontWeight="SemiBold" Padding="14,8"
+                                 PreviewTextInput="CodeBox_PreviewTextInput" KeyDown="CodeBox_KeyDown"
+                                 DataObject.Pasting="CodeBox_Pasting" />
+
+                        <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                            <Button x:Name="PairButton" Style="{StaticResource PrimaryButton}" Click="PairButton_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&gt;_" FontFamily="{StaticResource MonoFont}" FontWeight="Bold" Margin="0,0,8,0" />
+                                    <TextBlock Text="Pair" />
+                                </StackPanel>
+                            </Button>
+                            <TextBlock x:Name="StatusText" VerticalAlignment="Center" Margin="16,0,0,0"
+                                       Style="{StaticResource BodyText}" Foreground="{StaticResource TextMutedBrush}" />
+                        </StackPanel>
+
+                        <Button x:Name="AdvancedToggle" Content="Advanced: enter IP and port" Style="{StaticResource GhostButton}"
+                                HorizontalAlignment="Left" Margin="0,16,0,0" Click="AdvancedToggle_Click" />
+                        <StackPanel x:Name="AdvancedPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                            <TextBlock Text="IP ADDRESS AND PAIRING PORT" Style="{StaticResource LabelText}" />
+                            <TextBox x:Name="ManualBox" Style="{StaticResource SmTextBox}" Width="320" HorizontalAlignment="Left" />
+                            <TextBlock Style="{StaticResource BodyText}" Margin="0,6,0,0" Foreground="{StaticResource TextMutedBrush}"
+                                       Text="Only needed if the automatic search cannot find your Quest. Example: 192.168.1.42:37215" />
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Devices page -->
+                <Grid x:Name="DevicesPage" Grid.Row="0" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="Devices" Style="{StaticResource TitleText}" />
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,12,0,12">
+                        <Button Content="Refresh" Style="{StaticResource SmButton}" Click="RefreshButton_Click" />
+                        <Button Content="Disconnect all" Style="{StaticResource DangerButton}" Margin="8,0,0,0" Click="DisconnectButton_Click" />
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock x:Name="NoDevicesText" Style="{StaticResource BodyText}" Foreground="{StaticResource TextMutedBrush}"
+                                       Text="No devices yet. Pair your Quest first." />
+                            <ItemsControl x:Name="DeviceList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{StaticResource Surface200Brush}" BorderBrush="{StaticResource InkBrush}"
+                                                BorderThickness="2" CornerRadius="14" Padding="16" Margin="0,0,0,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="56" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Grid.Column="0" Width="56" Height="56" CornerRadius="8" Background="{StaticResource InkBrush}">
+                                                    <Image Source="{Binding Icon}" Width="44" Height="44" RenderOptions.BitmapScalingMode="HighQuality"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="16" />
+                                                    <TextBlock Text="{Binding Meta}" FontFamily="{StaticResource MonoFont}" FontSize="13"
+                                                               Foreground="{StaticResource TextMutedBrush}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <Border Grid.Column="2" Background="{StaticResource InkBrush}" CornerRadius="6" Padding="10,5"
+                                                        VerticalAlignment="Center" Margin="0,0,12,0">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Border Width="8" Height="8" CornerRadius="2" Background="{Binding StateBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                        <TextBlock Text="{Binding StateText}" Foreground="{Binding StateBrush}" FontSize="12" FontWeight="SemiBold" />
+                                                    </StackPanel>
+                                                </Border>
+                                                <Button Grid.Column="3" Content="Terminal" Style="{StaticResource SmButton}" Padding="14,6"
+                                                        Visibility="{Binding TerminalVisibility}" Click="DeviceTerminal_Click" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- Install page -->
+                <Grid x:Name="InstallPage" Grid.Row="0" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0">
+                        <TextBlock Text="Install an app" Style="{StaticResource TitleText}" />
+                        <TextBlock x:Name="InstallStatus" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                   Style="{StaticResource BodyText}" Foreground="{StaticResource TextMutedBrush}" />
+                    </Grid>
+
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,12,0,0">
+                        <TextBlock Text="INSTALL TO" Style="{StaticResource LabelText}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <ItemsControl x:Name="TargetList">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <RadioButton GroupName="target" Content="{Binding Title}" IsChecked="{Binding IsTarget, Mode=OneWay}"
+                                                 Style="{StaticResource Chip}" Checked="Chip_Checked" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="NoTargetText" Text="No connected headset. Pair one first." VerticalAlignment="Center"
+                                   Style="{StaticResource BodyText}" Foreground="{StaticResource WarnBrush}" />
+                    </StackPanel>
+
+                    <Border x:Name="DropZone" Grid.Row="2" Margin="0,12,0,0" Height="60" CornerRadius="14" AllowDrop="True"
+                            Background="{StaticResource Surface200Brush}"
+                            DragEnter="DropZone_DragOver" DragOver="DropZone_DragOver" DragLeave="DropZone_DragLeave" Drop="DropZone_Drop">
+                        <Grid>
+                            <Rectangle x:Name="DropOutline" RadiusX="14" RadiusY="14" StrokeThickness="2" StrokeDashArray="4 3"
+                                       Stroke="{StaticResource Surface400Brush}" IsHitTestVisible="False" />
+                            <Grid Margin="20,0">
+                                <TextBlock Text="Drop an APK here" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="15" IsHitTestVisible="False" />
+                                <Button Content="Browse for APK..." Style="{StaticResource SmButton}" HorizontalAlignment="Right"
+                                        VerticalAlignment="Center" Padding="14,6" Click="BrowseButton_Click" />
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <Grid Grid.Row="3" Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="SearchBox" Style="{StaticResource SmTextBox}" FontFamily="{StaticResource SansFont}" FontSize="14"
+                                 ToolTip="Search itch.io" KeyDown="SearchBox_KeyDown" />
+                        <Button Grid.Column="1" Content="Search itch.io" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Padding="16,7"
+                                Click="SearchButton_Click" />
+                        <Button Grid.Column="2" Content="Open in browser" Style="{StaticResource GhostButton}" Margin="4,0,0,0" Padding="12,7"
+                                Click="OpenExternal_Click" />
+                    </Grid>
+
+                    <Border Grid.Row="4" Margin="0,12,0,0" CornerRadius="8" Background="{StaticResource InkBrush}"
+                            BorderBrush="{StaticResource InkBrush}" BorderThickness="2">
+                        <Grid>
+                            <TextBlock x:Name="BrowserNote" Visibility="Collapsed" Margin="16" Style="{StaticResource BodyText}"
+                                       Foreground="{StaticResource TextMutedBrush}" />
+                            <wv2:WebView2 x:Name="ItchBrowser" />
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- Console and terminal -->
+                <Border Grid.Row="2" Background="{StaticResource InkBrush}" CornerRadius="8" Padding="4">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0" Margin="12,6,6,0">
+                            <TextBlock x:Name="ConsoleTitle" Text="CONSOLE" Style="{StaticResource LabelText}" Margin="0" VerticalAlignment="Center" />
+                            <Button x:Name="CloseTerminalButton" Content="Close terminal" Visibility="Collapsed" HorizontalAlignment="Right"
+                                    Style="{StaticResource GhostButton}" Padding="10,3" FontSize="12" Click="CloseTerminal_Click" />
+                        </Grid>
+                        <RichTextBox x:Name="ConsoleBox" Grid.Row="1" IsReadOnly="True" Background="Transparent" BorderThickness="0"
+                                     Foreground="{StaticResource TextPrimaryBrush}" FontFamily="{StaticResource MonoFont}" FontSize="13"
+                                     VerticalScrollBarVisibility="Auto" Padding="4" />
+                        <Border x:Name="TerminalInputRow" Grid.Row="2" Visibility="Collapsed" Background="{StaticResource Surface100Brush}"
+                                CornerRadius="6" Margin="8,2,8,8" Padding="12,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="&gt;_" Foreground="{StaticResource AccentBrush}" FontFamily="{StaticResource MonoFont}"
+                                           FontWeight="Bold" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                <TextBox x:Name="TerminalInput" Grid.Column="1" Background="Transparent" BorderThickness="0"
+                                         Foreground="{StaticResource TextPrimaryBrush}" CaretBrush="{StaticResource AccentBrush}"
+                                         FontFamily="{StaticResource MonoFont}" FontSize="13" Padding="0,8"
+                                         VerticalContentAlignment="Center" PreviewKeyDown="TerminalInput_PreviewKeyDown" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

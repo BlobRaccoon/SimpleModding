@@ -1,0 +1,40 @@
+name: Build Android ADB Tool
+
+on:
+  push:
+    paths:
+      - "ADB Tool/Android/**"
+      - ".github/workflows/build-android.yml"
+  pull_request:
+    paths:
+      - "ADB Tool/Android/**"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses SHA-256 git objects, which actions/checkout cannot fetch, so check out by hand.
+      - name: Check out (sha256 repository)
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git fetch --depth=1 origin "${{ github.sha }}"
+          git checkout --force FETCH_HEAD
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      - name: Build the APK
+        run: gradle -p "ADB Tool/Android" assembleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SimpleModdingADB-android
+          path: ADB Tool/Android/app/build/outputs/apk/release/app-release.apk
