@@ -48,11 +48,11 @@ Get the files from the [latest release](https://github.com/BlobRaccoon/SimpleMod
 | --- | --- | --- |
 | Windows | `SimpleModdingADB-Windows-Setup-<version>.exe` | Installs the app with a Start menu entry. No admin rights needed. |
 | Windows | `SimpleModdingADB-Windows-Portable-<version>.exe` | Runs without installing. Single file. |
-| Android | `SimpleModdingADB-Android-<version>.apk` | For your **phone**, Android 11 or newer. Probably does **not** work when run on a headset. |
+| Android | `SimpleModdingADB-Android-<version>.apk` | Works on **Android phones** (Android 11 or newer) **and on Quest headsets**. |
 
 ### Platform differences
 
-| | Windows | Android phone |
+| | Windows | Android (phone or Quest) |
 | --- | --- | --- |
 | Code-only pairing | Yes | Yes |
 | Reconnect to a paired headset in one tap | Use Refresh on the Devices page | Yes |

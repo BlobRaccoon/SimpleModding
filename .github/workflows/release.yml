@@ -140,8 +140,8 @@ jobs:
           - **SimpleModdingADB-Windows-Setup-$VERSION.exe**: installs the app with a Start menu entry. No admin rights needed.
           - **SimpleModdingADB-Windows-Portable-$VERSION.exe**: a single file that runs without installing.
 
-          ### Android phone
-          - **SimpleModdingADB-Android-$VERSION.apk**: for your phone, Android 11 or newer. Allow installs from your browser or Files app when asked. Builds use a temporary signing key, so uninstall the old version before installing a new one.
+          ### Android (phone or Quest)
+          - **SimpleModdingADB-Android-$VERSION.apk**: works on Android phones (Android 11 or newer) and on Quest headsets. Allow installs from your browser or Files app when asked. Builds use a temporary signing key, so uninstall the old version before installing a new one.
 
           ### Before you start
           Your Quest and your computer or phone must be on the same Wi-Fi. On the headset open Settings, System, Developer, turn on Wireless debugging, then choose Pair device with pairing code.
