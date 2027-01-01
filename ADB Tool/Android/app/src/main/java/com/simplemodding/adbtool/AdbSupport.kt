@@ -103,7 +103,8 @@ const val SERVICE_CONNECT = "_adb-tls-connect._tcp"
  * The built-in library helper only finds services running on this same phone, so this is our own.
  *
  * With [stopAfterFirst] it returns as soon as one service is found; otherwise it collects for the whole [waitMs].
- * [onlyHost] ignores services from any other IP address.
+ * [onlyHost] ignores services from any other IP address. [exclude] skips (host, port) pairs that already failed, which
+ * matters because Android can keep reporting a port the headset stopped using.
  */
 @Suppress("DEPRECATION")
 suspend fun discoverServices(
@@ -112,6 +113,7 @@ suspend fun discoverServices(
     waitMs: Long,
     stopAfterFirst: Boolean,
     onlyHost: String? = null,
+    exclude: Set<Pair<String, Int>> = emptySet(),
 ): List<MdnsHit> {
     val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
     val hits = java.util.Collections.synchronizedList(ArrayList<MdnsHit>())
@@ -144,7 +146,7 @@ suspend fun discoverServices(
         override fun onServiceResolved(info: NsdServiceInfo) {
             val host = hostOf(info)
             synchronized(lock) { busy = false }
-            if (host != null && (onlyHost == null || onlyHost == host)) {
+            if (host != null && (onlyHost == null || onlyHost == host) && (host to info.port) !in exclude) {
                 val hit = MdnsHit(info.serviceName, host, info.port)
                 if (hits.none { it.name == hit.name && it.host == hit.host && it.port == hit.port }) hits.add(hit)
                 if (stopAfterFirst) first.complete(Unit)

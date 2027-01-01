@@ -46,14 +46,9 @@ Get the files from the [latest release](https://github.com/BlobRaccoon/SimpleMod
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| Windows | `SimpleModdingADB-Setup-<version>.exe` | Installs the app with a Start menu entry. No admin rights needed. |
-| Windows | `SimpleModdingADB.exe` | Runs without installing. Single file. |
-| Android | `SimpleModdingADB-<version>.apk` | For your **phone**, Android 11 or newer. Probably does **not** work when run on a headset. |
-| Quest | `SimpleModdingQuest-<version>.apk` | Runs **on the headset**. Opens Android Settings, which the Quest menu hides. See below. |
-
-### Quest app (Android Settings)
-
-The Quest menu hides the normal Android Settings. The Quest app opens it for you the same way Lightning Launcher does: it opens the info page of the Settings app, and the **Open** button on that page starts Android Settings. Sideload the APK onto the headset, then open **Simple Modding Settings** from **Unknown Sources** in your library.
+| Windows | `SimpleModdingADB-Windows-Setup-<version>.exe` | Installs the app with a Start menu entry. No admin rights needed. |
+| Windows | `SimpleModdingADB-Windows-Portable-<version>.exe` | Runs without installing. Single file. |
+| Android | `SimpleModdingADB-Android-<version>.apk` | For your **phone**, Android 11 or newer. Probably does **not** work when run on a headset. |
 
 ### Platform differences
 
@@ -164,7 +159,6 @@ Releases are built by GitHub Actions, so you do not need to build anything yours
 | --- | --- | --- |
 | Windows app | `ADB Tool/Windows` | .NET 8 SDK. C# and WPF. Installer made with Inno Setup. |
 | Android app | `ADB Tool/Android` | JDK 17 and Gradle. Kotlin and Jetpack Compose. |
-| Quest app | `ADB Tool/Quest` | JDK 17 and Gradle. Kotlin and Jetpack Compose. |
 
 ```bash
 # Windows (single self-contained exe)

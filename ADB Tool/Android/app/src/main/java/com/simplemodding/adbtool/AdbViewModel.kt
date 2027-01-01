@@ -47,6 +47,7 @@ class Terminal(private val manager: AdbManager) {
     val history = ArrayList<String>()
     private var out: OutputStream? = null
     private var stream: AdbStream? = null
+    private var generation = 0
     private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "adb-shell-writer").apply { isDaemon = true } }
 
     @Synchronized
@@ -63,6 +64,8 @@ class Terminal(private val manager: AdbManager) {
     fun start() {
         if (alive) return
         alive = true
+        val mine = ++generation
+        out = null
         thread(isDaemon = true, name = "adb-shell-reader") {
             try {
                 val s = manager.openStream("shell:")
@@ -78,8 +81,11 @@ class Terminal(private val manager: AdbManager) {
             } catch (e: Exception) {
                 append("\n[shell error: ${e.message ?: e.javaClass.simpleName}]\n")
             } finally {
-                alive = false
-                append("\n[shell closed]\n")
+                // A newer shell may already have replaced this one after a reconnect.
+                if (mine == generation) {
+                    alive = false
+                    append("\n[shell closed]\n")
+                }
             }
         }
     }
@@ -87,6 +93,11 @@ class Terminal(private val manager: AdbManager) {
     fun send(line: String) {
         writer.execute {
             try {
+                var waited = 0
+                while (out == null && alive && waited < 4000) {
+                    Thread.sleep(50)
+                    waited += 50
+                }
                 val o = out
                 if (o == null) {
                     append("[the shell is not ready yet]\n")
@@ -101,13 +112,16 @@ class Terminal(private val manager: AdbManager) {
     }
 
     fun stop() {
+        generation++
         runCatching { stream?.close() }
+        out = null
         alive = false
     }
 }
 
 /** A connected headset. */
-class Headset(val host: String, val port: Int, val manager: AdbManager) {
+class Headset(val host: String, port: Int, val manager: AdbManager) {
+    var port by mutableStateOf(port)
     var model by mutableStateOf("")
     var codename by mutableStateOf("")
     var androidVersion by mutableStateOf("")
@@ -202,8 +216,9 @@ class AdbViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
 
-        val host: String
-        val port: Int
+        val manager = withContext(Dispatchers.IO) { AdbManager(context) }
+        var host: String? = null
+
         if (manualPairing.isNotEmpty()) {
             val parts = manualPairing.split(":")
             val p = parts.getOrNull(1)?.toIntOrNull()
@@ -211,55 +226,89 @@ class AdbViewModel(app: Application) : AndroidViewModel(app) {
                 pairSay("Type the address as ip:port, for example 192.168.1.20:37215.", Kind.Warn)
                 return
             }
-            host = parts[0]
-            port = p
+            pairSay("Pairing with ${parts[0]}...")
+            try {
+                withContext(Dispatchers.IO) { manager.pair(parts[0], p, code) }
+                host = parts[0]
+            } catch (e: Exception) {
+                pairSay(pairFailure(e), Kind.Error)
+                return
+            }
         } else {
+            // The pairing service is only there while the pairing screen is open, but Android can keep reporting
+            // one from an earlier session. So try what it finds, skip ports that refuse, and keep looking.
             pairSay("Looking for the pairing screen on your Wi-Fi...")
-            val hit = discoverServices(context, SERVICE_PAIRING, 25_000, true).firstOrNull()
-            if (hit == null) {
+            val failed = mutableSetOf<Pair<String, Int>>()
+            var lastError: Exception? = null
+            val deadline = System.currentTimeMillis() + 40_000
+            while (host == null && System.currentTimeMillis() < deadline) {
+                val hit = discoverServices(context, SERVICE_PAIRING, 6_000, true, exclude = failed).firstOrNull() ?: continue
+                pairSay("Found the headset at ${hit.host}. Pairing...")
+                try {
+                    withContext(Dispatchers.IO) { manager.pair(hit.host, hit.port, code) }
+                    host = hit.host
+                } catch (e: Exception) {
+                    lastError = e
+                    if (!isNetworkFailure(e)) {
+                        pairSay(pairFailure(e), Kind.Error)
+                        return
+                    }
+                    failed.add(hit.host to hit.port)
+                    pairSay("That one did not answer (an old entry). Looking again...", Kind.Warn)
+                }
+            }
+            if (host == null) {
                 pairSay(
-                    "Could not find the pairing screen. On the headset, open Wireless debugging and choose " +
+                    if (lastError != null) pairFailure(lastError)
+                    else "Could not find the pairing screen. On the headset, open Wireless debugging and choose " +
                         "'Pair device with pairing code', keep that screen open, and check the phone is on the same Wi-Fi.",
                     Kind.Error,
                 )
                 return
             }
-            host = hit.host
-            port = hit.port
-        }
-
-        pairSay("Found the headset at $host. Pairing...")
-        val manager = withContext(Dispatchers.IO) { AdbManager(context) }
-        try {
-            val ok = withContext(Dispatchers.IO) { manager.pair(host, port, code) }
-            if (!ok) throw IllegalStateException("The headset refused the code.")
-        } catch (e: Exception) {
-            pairSay(
-                "Pairing failed. Check the code is still the one on screen (it changes each time you open it). " +
-                    "(${e.message ?: e.javaClass.simpleName})",
-                Kind.Error,
-            )
-            return
         }
         pairSay("Paired.", Kind.Ok)
 
-        var connectPort = manualConnectPort.toIntOrNull()
-        if (connectPort == null) {
-            pairSay("Looking for the connection port...")
-            connectPort = discoverServices(context, SERVICE_CONNECT, 20_000, true, onlyHost = host).firstOrNull()?.port
-        }
-        if (connectPort == null) {
+        val headset = connectAfterPairing(manager, host, manualConnectPort.toIntOrNull())
+        if (headset == null) {
             pairSay(
-                "Paired, but the connection port was not found. Make sure Wireless debugging is switched on, " +
+                "Paired, but could not connect. Make sure Wireless debugging is switched on, " +
                     "then press 'Connect to a paired headset'.",
                 Kind.Warn,
             )
             return
         }
-
-        val headset = connectAndRegister(manager, host, connectPort)
         pairSay("Connected to ${headset.title}.", Kind.Ok)
         openTerminal(headset)
+    }
+
+    /** Finds the connection port (it is not the pairing port) and connects, skipping stale ports. */
+    private suspend fun connectAfterPairing(manager: AdbManager, host: String, manualPort: Int?): Headset? {
+        if (manualPort != null) {
+            return try {
+                connectAndRegister(manager, host, manualPort)
+            } catch (e: Exception) {
+                pairSay(friendly(e), Kind.Error)
+                null
+            }
+        }
+        pairSay("Looking for the connection port...")
+        val failed = mutableSetOf<Pair<String, Int>>()
+        val deadline = System.currentTimeMillis() + 25_000
+        while (System.currentTimeMillis() < deadline) {
+            val hit = discoverServices(context, SERVICE_CONNECT, 6_000, true, onlyHost = host, exclude = failed).firstOrNull()
+                ?: continue
+            try {
+                return connectAndRegister(manager, host, hit.port)
+            } catch (e: Exception) {
+                failed.add(hit.host to hit.port)
+                if (!isNetworkFailure(e)) {
+                    pairSay(friendly(e), Kind.Error)
+                    return null
+                }
+            }
+        }
+        return null
     }
 
     /** For a headset that already trusts this phone: no code needed. */
@@ -278,18 +327,30 @@ class AdbViewModel(app: Application) : AndroidViewModel(app) {
                     )
                     return@launch
                 }
+                var connected = 0
                 var last: Headset? = null
                 for (hit in hits) {
                     try {
                         val manager = withContext(Dispatchers.IO) { AdbManager(context) }
                         last = connectAndRegister(manager, hit.host, hit.port)
+                        connected++
                         pairSay("Connected to ${last.title} (${hit.host}).", Kind.Ok)
                     } catch (e: Exception) {
-                        pairSay("${hit.host}: ${friendly(e)}", Kind.Error)
+                        // An old entry for a port the headset no longer uses is normal, so say little about it.
+                        pairSay("${hit.host}:${hit.port}  ${friendly(e)}", if (isNetworkFailure(e)) Kind.Info else Kind.Error)
                     }
                 }
-                if (last != null && hits.size == 1) openTerminal(last)
-                else if (last != null) screen = Screen.Devices
+                if (connected == 0) {
+                    pairSay(
+                        "Could not connect to anything that was found. Turn Wireless debugging off and on again on the headset, " +
+                            "then try again. If it still fails, pair with a code.",
+                        Kind.Warn,
+                    )
+                } else if (connected == 1 && last != null) {
+                    openTerminal(last)
+                } else {
+                    screen = Screen.Devices
+                }
             } finally {
                 busy = false
             }
@@ -305,9 +366,10 @@ class AdbViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { headset.codename = manager.shell("getprop ro.product.device") }
             runCatching { headset.androidVersion = manager.shell("getprop ro.build.version.release") }
         }
+        // Only disconnect the old entry. Closing a manager would also wipe the phone's shared adb key.
         headsets.filter { it.host == host }.forEach {
             it.terminal.stop()
-            runCatching { it.manager.close() }
+            runCatching { it.manager.disconnect() }
             headsets.remove(it)
         }
         headsets.add(headset)
@@ -315,13 +377,42 @@ class AdbViewModel(app: Application) : AndroidViewModel(app) {
         return headset
     }
 
-    private fun friendly(e: Exception): String = when {
-        e is AdbPairingRequiredException ->
-            "The headset does not know this phone yet. Pair it with a code first."
-        e.message?.contains("imed out", ignoreCase = true) == true ->
-            "The headset did not answer. Check Wireless debugging is on and both devices share the Wi-Fi."
-        else -> e.message ?: e.javaClass.simpleName
+    private fun causes(e: Throwable): List<Throwable> = generateSequence(e) { it.cause }.take(8).toList()
+
+    /** True when the headset could not be reached at all (refused, timed out, unknown host), as opposed to a wrong code. */
+    private fun isNetworkFailure(e: Throwable): Boolean = causes(e).any {
+        it is java.net.ConnectException || it is java.net.SocketTimeoutException ||
+            it is java.net.NoRouteToHostException || it is java.net.UnknownHostException
     }
+
+    /** True when an open connection died underneath us. */
+    private fun isConnectionLost(e: Throwable): Boolean {
+        val m = causes(e).mapNotNull { it.message }.joinToString(" ")
+        return m.contains("connect() must be called") || m.contains("Not connected") ||
+            m.contains("closed", ignoreCase = true) || m.contains("Broken pipe") || m.contains("reset", ignoreCase = true)
+    }
+
+    private fun friendly(e: Throwable): String {
+        val chain = causes(e)
+        return when {
+            e is AdbPairingRequiredException ->
+                "The headset does not know this phone yet. Pair it with a code first."
+            chain.any { it is java.net.ConnectException } ->
+                "The headset refused the connection. Its port probably changed: turn Wireless debugging off and on, then try again."
+            chain.any { it is java.net.SocketTimeoutException || it is java.net.NoRouteToHostException } ->
+                "Could not reach the headset. Check both devices are on the same Wi-Fi and that your router is not isolating devices."
+            chain.any { it is java.net.UnknownHostException } ->
+                "Could not work out the headset's address."
+            isConnectionLost(e) ->
+                "The connection to the headset dropped."
+            else -> chain.firstNotNullOfOrNull { it.message } ?: e.javaClass.simpleName
+        }
+    }
+
+    private fun pairFailure(e: Throwable): String =
+        if (isNetworkFailure(e)) friendly(e)
+        else "Pairing failed. Check the code is still the one on screen (it changes each time the pairing screen opens). " +
+            "(${friendly(e)})"
 
     // ---------------------------------------------------------------- devices
 
@@ -333,12 +424,56 @@ class AdbViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    var notice by mutableStateOf<String?>(null)
+
+    /**
+     * Makes sure the connection to a headset is alive, reconnecting if it dropped (the headset can change its
+     * port, or the phone's Wi-Fi may have slept). Returns true when it is usable.
+     */
+    private suspend fun ensureConnected(h: Headset): Boolean {
+        if (h.manager.isConnected) {
+            h.alive = true
+            return true
+        }
+        h.alive = false
+        withContext(Dispatchers.IO) { runCatching { h.manager.disconnect() } }
+        val failed = mutableSetOf<Pair<String, Int>>()
+        val deadline = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < deadline) {
+            val hit = discoverServices(context, SERVICE_CONNECT, 5_000, true, onlyHost = h.host, exclude = failed).firstOrNull()
+                ?: continue
+            try {
+                val ok = withContext(Dispatchers.IO) { h.manager.connect(h.host, hit.port) }
+                if (ok || h.manager.isConnected) {
+                    h.port = hit.port
+                    h.alive = true
+                    return true
+                }
+            } catch (_: Exception) {
+            }
+            failed.add(hit.host to hit.port)
+        }
+        return false
+    }
+
+    fun reconnect(h: Headset) {
+        viewModelScope.launch {
+            notice = "Reconnecting to ${h.title}..."
+            val ok = ensureConnected(h)
+            if (ok) {
+                h.terminal.stop()
+                notice = "Reconnected to ${h.title}."
+            } else {
+                notice = "Could not reach ${h.title}. Check Wireless debugging is on, or pair again with a code."
+            }
+        }
+    }
+
     fun disconnect(h: Headset) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 h.terminal.stop()
                 runCatching { h.manager.disconnect() }
-                runCatching { h.manager.close() }
             }
             headsets.remove(h)
             if (terminalHeadset == h) terminalHeadset = null
@@ -347,17 +482,43 @@ class AdbViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun targetHeadset(): Headset? = headsets.firstOrNull { it.host == targetHost && it.alive } ?: headsets.firstOrNull { it.alive }
+    fun targetHeadset(): Headset? = headsets.firstOrNull { it.host == targetHost } ?: headsets.firstOrNull()
 
     // ---------------------------------------------------------------- terminal
 
     fun openTerminal(h: Headset) {
         terminalHeadset = h
         screen = Screen.Terminal
-        if (!h.terminal.alive) {
+        if (h.terminal.alive && h.manager.isConnected) return
+        viewModelScope.launch {
+            h.terminal.stop()
             h.terminal.clear()
+            h.terminal.append("Connecting to ${h.title}...\n")
+            if (!ensureConnected(h)) {
+                h.terminal.append("Could not reach the headset. Check Wireless debugging is on and you are on the same Wi-Fi.\n")
+                return@launch
+            }
             h.terminal.append("Connected to ${h.title}. Type help to see the commands.\n")
             h.terminal.start()
+        }
+    }
+
+    /** Sends a command to the headset's shell, reconnecting first if the connection dropped. */
+    private fun sendRemote(h: Headset, command: String) {
+        val t = h.terminal
+        if (h.manager.isConnected && t.alive) {
+            t.send(command)
+            return
+        }
+        viewModelScope.launch {
+            t.append("[reconnecting...]\n")
+            if (ensureConnected(h)) {
+                t.stop()
+                t.start()
+                t.send(command)
+            } else {
+                t.append("[could not reconnect. Check Wireless debugging is on.]\n")
+            }
         }
     }
 
@@ -384,17 +545,17 @@ class AdbViewModel(app: Application) : AndroidViewModel(app) {
                 targetHost = h.host
                 screen = Screen.Install
             }
-            "apps" -> t.send("pm list packages -3")
-            "battery" -> t.send("dumpsys battery | grep -E 'level|status|powered|temperature'")
-            "info" -> t.send("getprop ro.product.model; getprop ro.build.version.release; getprop ro.product.device; df -h /sdcard | tail -n 1")
+            "apps" -> sendRemote(h, "pm list packages -3")
+            "battery" -> sendRemote(h, "dumpsys battery | grep -E 'level|status|powered|temperature'")
+            "info" -> sendRemote(h, "getprop ro.product.model; getprop ro.build.version.release; getprop ro.product.device; df -h /sdcard | tail -n 1")
             "uninstall" -> {
                 if (rest.size != 1 || !Regex("^[A-Za-z0-9._]+$").matches(rest[0])) {
                     t.append("$ $line\nUsage: uninstall com.example.app\n")
                 } else {
-                    t.send("pm uninstall ${rest[0]}")
+                    sendRemote(h, "pm uninstall ${rest[0]}")
                 }
             }
-            else -> t.send(line)
+            else -> sendRemote(h, line)
         }
     }
 
@@ -470,10 +631,32 @@ class AdbViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             installProgress = 0f
             try {
-                withContext(Dispatchers.IO) { installBlocking(h, uri) }
-            } catch (e: Exception) {
-                installSay("Install failed: ${e.message ?: e.javaClass.simpleName}", Kind.Error)
-                h.alive = h.manager.isConnected
+                var attempt = 0
+                while (true) {
+                    try {
+                        if (!h.manager.isConnected) installSay("Reconnecting to ${h.title}...")
+                        if (!ensureConnected(h)) {
+                            installSay(
+                                "Could not reach ${h.title}. Check Wireless debugging is on and you are on the same Wi-Fi, " +
+                                    "or pair again with a code.",
+                                Kind.Error,
+                            )
+                            break
+                        }
+                        withContext(Dispatchers.IO) { installBlocking(h, uri) }
+                        break
+                    } catch (e: Exception) {
+                        // A dropped connection is common after the phone sleeps: reconnect once and retry.
+                        if (attempt++ == 0 && isConnectionLost(e)) {
+                            installSay("The connection dropped. Reconnecting and trying again...", Kind.Warn)
+                            installProgress = 0f
+                            continue
+                        }
+                        installSay("Install failed: ${friendly(e)}", Kind.Error)
+                        h.alive = h.manager.isConnected
+                        break
+                    }
+                }
             } finally {
                 installProgress = null
                 cleanupIfCached(uri)
@@ -604,7 +787,7 @@ class AdbViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         headsets.forEach {
             it.terminal.stop()
-            runCatching { it.manager.close() }
+            runCatching { it.manager.disconnect() }
         }
         super.onCleared()
     }

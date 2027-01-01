@@ -56,6 +56,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 
 // ------------------------------------------------------------------ shell of the app
 
@@ -238,13 +239,20 @@ private fun PairScreen(vm: AdbViewModel) {
 
 @Composable
 private fun DevicesScreen(vm: AdbViewModel) {
-    LaunchedEffect(Unit) { vm.refreshDevices() }
+    // Keep the status labels honest: check the connections every few seconds while this page is open.
+    LaunchedEffect(Unit) {
+        while (true) {
+            vm.refreshDevices()
+            delay(4000)
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Title("Devices")
+        vm.notice?.let { Body(it) }
         if (vm.headsets.isEmpty()) {
             Body("No headset is connected. Go to the Pair tab to connect one.")
         }
@@ -276,7 +284,8 @@ private fun DeviceCard(vm: AdbViewModel, h: Headset) {
             if (h.alive) StatusLabel("CONNECTED", Accent) else StatusLabel("OFFLINE", Danger)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GhostButton("Terminal", onClick = { vm.openTerminal(h) }, enabled = h.alive, modifier = Modifier.weight(1f))
+            GhostButton("Terminal", onClick = { vm.openTerminal(h) }, modifier = Modifier.weight(1f))
+            if (!h.alive) GhostButton("Reconnect", onClick = { vm.reconnect(h) }, modifier = Modifier.weight(1f))
             GhostButton("Disconnect", onClick = { vm.disconnect(h) }, danger = true, modifier = Modifier.weight(1f))
         }
     }
@@ -304,7 +313,8 @@ private fun InstallScreen(vm: AdbViewModel) {
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Title("Install apps")
 
-        val targets = vm.headsets.filter { it.alive }
+        LaunchedEffect(Unit) { vm.refreshDevices() }
+        val targets = vm.headsets.toList()
         if (targets.isEmpty()) {
             Body("Pair a headset first, then you can put APKs on it.")
         } else if (targets.size > 1) {
